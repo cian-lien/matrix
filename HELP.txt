@@ -1,0 +1,81 @@
+create-vite - Scaffolding for Vite projects
+
+USAGE:
+    create-vite [PROJECT_NAME] [OPTIONS]
+
+ARGUMENTS:
+    <PROJECT_NAME>    Name of the project directory (optional, will prompt if not provided)
+
+OPTIONS:
+    -t, --template <TEMPLATE>    
+            Specify a template for the project
+            
+            Available templates:
+              vanilla, vanilla-ts
+              vue, vue-ts
+              react, react-ts, react-swc, react-swc-ts
+              preact, preact-ts
+              lit, lit-ts
+              svelte, svelte-ts
+              solid, solid-ts
+              qwik, qwik-ts
+
+    --overwrite
+            Overwrite target directory if it exists
+
+    -i, --immediate
+            Install dependencies and start dev server immediately after scaffolding
+
+    --rolldown
+            Use rolldown-vite (experimental, the future default Vite powered by Rolldown)
+
+    --interactive
+            Force interactive mode even in non-TTY environments
+
+    -h, --help
+            Print this help message
+
+    -V, --version
+            Print version information
+
+EXAMPLES:
+    # Interactive mode (recommended)
+    $ create-vite
+
+    # Create project with specific name
+    $ create-vite my-vue-app
+
+    # Create project with template
+    $ create-vite my-react-app --template react-ts
+
+    # Create and immediately start
+    $ create-vite my-app --template vue-ts --immediate
+
+    # Overwrite existing directory
+    $ create-vite my-app --overwrite
+
+    # Use experimental Rolldown
+    $ create-vite my-app --template react-ts --rolldown
+
+    # Non-interactive mode with all options
+    $ create-vite my-app --template react-ts --immediate --rolldown
+
+PACKAGE MANAGERS:
+    create-vite automatically detects your package manager:
+      - npm   (npm create vite@latest)
+      - pnpm  (pnpm create vite)
+      - yarn  (yarn create vite)
+      - bun   (bun create vite)
+      - deno  (deno run -A npm:create-vite)
+
+CUSTOM COMMANDS:
+    Some framework variants delegate to official scaffolding tools:
+      - React Router  → npm create react-router@latest
+      - Nuxt          → npm exec nuxi@latest init
+      - Analog        → npm create analog@latest
+      - Qwik City     → npm create qwik@latest
+
+LEARN MORE:
+    Documentation: https://vite.dev/guide/
+    Report issues: https://github.com/vitejs/vite/issues
+    Discord:       https://chat.vite.dev/
