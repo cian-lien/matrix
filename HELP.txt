@@ -1,81 +1,38 @@
-create-vite - Scaffolding for Vite projects
+TEMPLATES:
+    Built-in templates (embedded in binary):
+      Vanilla:  vanilla-ts, vanilla
+      React:    react-ts, react-compiler-ts, react-swc-ts,
+                react, react-compiler, react-swc
+      Vue:      vue-ts, vue
 
-USAGE:
-    create-vite [PROJECT_NAME] [OPTIONS]
-
-ARGUMENTS:
-    <PROJECT_NAME>    Name of the project directory (optional, will prompt if not provided)
-
-OPTIONS:
-    -t, --template <TEMPLATE>    
-            Specify a template for the project
-            
-            Available templates:
-              vanilla, vanilla-ts
-              vue, vue-ts
-              react, react-ts, react-swc, react-swc-ts
-              preact, preact-ts
-              lit, lit-ts
-              svelte, svelte-ts
-              solid, solid-ts
-              qwik, qwik-ts
-
-    --overwrite
-            Overwrite target directory if it exists
-
-    -i, --immediate
-            Install dependencies and start dev server immediately after scaffolding
-
-    --rolldown
-            Use rolldown-vite (experimental, the future default Vite powered by Rolldown)
-
-    --interactive
-            Force interactive mode even in non-TTY environments
-
-    -h, --help
-            Print this help message
-
-    -V, --version
-            Print version information
+    Official CLI delegates:
+      React:    react-router   → <pm> create react-router@latest
+      Vue:      vue-official   → <pm> create vue@latest
+                vue-nuxt       → <pm> dlx/exec nuxi@latest init
 
 EXAMPLES:
-    # Interactive mode (recommended)
+    # Interactive mode (default when running in a TTY)
     $ create-vite
 
-    # Create project with specific name
-    $ create-vite my-vue-app
+    # Create project with specific name and template
+    $ create-vite my-react-app --template react-swc-ts
 
-    # Create project with template
-    $ create-vite my-react-app --template react-ts
+    # Create with experimental rolldown-vite and immediately install + start
+    $ create-vite my-app --template vue-ts --rolldown --immediate
 
-    # Create and immediately start
-    $ create-vite my-app --template vue-ts --immediate
+    # Overwrite an existing non-empty directory (preserves .git)
+    $ create-vite my-app --template vanilla-ts --overwrite
 
-    # Overwrite existing directory
-    $ create-vite my-app --overwrite
+    # Explicitly select package manager
+    $ create-vite my-app --template react-ts -p pnpm
 
-    # Use experimental Rolldown
-    $ create-vite my-app --template react-ts --rolldown
-
-    # Non-interactive mode with all options
-    $ create-vite my-app --template react-ts --immediate --rolldown
+    # List all available templates
+    $ create-vite --list-templates
 
 PACKAGE MANAGERS:
-    create-vite automatically detects your package manager:
-      - npm   (npm create vite@latest)
-      - pnpm  (pnpm create vite)
-      - yarn  (yarn create vite)
-      - bun   (bun create vite)
-      - deno  (deno run -A npm:create-vite)
-
-CUSTOM COMMANDS:
-    Some framework variants delegate to official scaffolding tools:
-      - React Router  → npm create react-router@latest
-      - Nuxt          → npm exec nuxi@latest init
-      - Analog        → npm create analog@latest
-      - Qwik City     → npm create qwik@latest
+    Detected in order: --package-manager flag → npm_config_user_agent → system PATH.
+    Supported: npm, pnpm, yarn, bun, deno.
 
 LEARN MORE:
     Documentation: https://vite.dev/guide/
-    Report issues: https://github.com/vitejs/vite/issues
     Discord:       https://chat.vite.dev/
