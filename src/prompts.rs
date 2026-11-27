@@ -1,42 +1,57 @@
+use std::io;
 use std::path::Path;
 
-use anyhow::Result;
 use colored::Colorize;
 use dialoguer::{Confirm, Input, Select, theme::ColorfulTheme};
-use package_manager::PackageManager;
 
-use crate::{
-    cli::Cli,
-    frameworks::{FRAMEWORKS, Framework, Variant},
-    package_manager, utils,
+use crate::cli::Cli;
+use crate::error::{AppError, Result};
+use crate::frameworks::{
+    FRAMEWORKS, Framework, Variant, all_template_names, find_variant_by_name,
 };
+use crate::package_manager::PackageManager;
+use crate::utils;
 
-/// 获取项目名称
+fn map_prompt_err(err: dialoguer::Error) -> AppError {
+    match &err {
+        dialoguer::Error::IO(io_err) if io_err.kind() == io::ErrorKind::Interrupted => {
+            AppError::Cancelled
+        }
+        _ => AppError::Prompt(err),
+    }
+}
+
+/// 获取项目目录名
 pub fn get_project_name(cli: &Cli, interactive: bool) -> Result<String> {
     if let Some(name) = &cli.project_name {
-        return Ok(utils::format_target_dir(name));
+        let formatted = utils::format_target_dir(name);
+        if formatted.is_empty() {
+            return Err(AppError::InvalidProjectName(name.clone()));
+        }
+        return Ok(formatted);
     }
 
     if !interactive {
-        return Ok("web3-project".to_string());
+        return Ok(utils::DEFAULT_PROJECT_NAME.to_string());
     }
 
     let name: String = Input::with_theme(&ColorfulTheme::default())
         .with_prompt("Project name")
-        .default("web3-project".to_string())
-        .validate_with(|input: &String| -> Result<(), &str> {
+        .default(utils::DEFAULT_PROJECT_NAME.to_string())
+        .validate_with(|input: &String| -> std::result::Result<(), &str> {
             if utils::format_target_dir(input).is_empty() {
-                Err("Invalid project name")
+                Err("Project name cannot be empty")
             } else {
                 Ok(())
             }
         })
-        .interact_text()?;
+        .interact_text()
+        .map_err(map_prompt_err)?;
 
     Ok(utils::format_target_dir(&name))
 }
 
-/// 处理目录冲突
+/// 处理目录冲突（自动保留 `.git`）
 pub fn handle_directory_conflict(
     target_dir: &str,
     arg_overwrite: bool,
@@ -44,21 +59,25 @@ pub fn handle_directory_conflict(
 ) -> Result<()> {
     let path = Path::new(target_dir);
 
-    if !path.exists() || utils::is_empty_dir(path)? {
+    if !path.exists() {
         return Ok(());
     }
 
-    // 是否已经通过参数覆盖？
+    if !path.is_dir() {
+        return Err(AppError::TargetIsFile(path.to_path_buf()));
+    }
+
+    if utils::is_empty_dir(path)? {
+        return Ok(());
+    }
+
     if arg_overwrite {
         utils::empty_dir(path)?;
         return Ok(());
     }
 
     if !interactive {
-        anyhow::bail!(
-            "Target directory '{}' is not empty. Use --overwrite to force.",
-            target_dir
-        );
+        return Err(AppError::TargetDirNotEmpty(path.to_path_buf()));
     }
 
     let dir_display = if target_dir == "." {
@@ -67,7 +86,7 @@ pub fn handle_directory_conflict(
         target_dir
     };
 
-    let options = vec![
+    let options = [
         "Cancel operation",
         "Remove existing files and continue",
         "Ignore files and continue",
@@ -75,34 +94,32 @@ pub fn handle_directory_conflict(
 
     let selection = Select::with_theme(&ColorfulTheme::default())
         .with_prompt(format!(
-            "{} is not empty. How would you like to proceed?",
-            dir_display
+            "{dir_display} is not empty. How would you like to proceed?"
         ))
         .items(&options)
         .default(0)
-        .interact()?;
+        .interact_opt()
+        .map_err(map_prompt_err)?;
 
     match selection {
-        0 => anyhow::bail!("Operation cancelled."),
-        1 => utils::empty_dir(path)?,
-        2 => {}
-        _ => unreachable!(),
+        None | Some(0) => return Err(AppError::Cancelled),
+        Some(1) => utils::empty_dir(path)?,
+        Some(2) => {}
+        Some(_) => unreachable!(),
     }
 
     Ok(())
 }
 
+/// 推导或交互式确认合法的 npm package name
 pub fn get_package_name(target_dir: &str, interactive: bool) -> Result<String> {
-    let dir_name = Path::new(target_dir)
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("web3-project");
+    let dir_name = utils::resolve_default_dir_name(target_dir);
 
-    if utils::is_valid_package_name(dir_name) {
-        return Ok(dir_name.to_string());
+    if utils::is_valid_package_name(&dir_name) {
+        return Ok(dir_name);
     }
 
-    let valid_name = utils::to_valid_package_name(dir_name);
+    let valid_name = utils::to_valid_package_name(&dir_name);
 
     if !interactive {
         return Ok(valid_name);
@@ -110,28 +127,36 @@ pub fn get_package_name(target_dir: &str, interactive: bool) -> Result<String> {
 
     let name: String = Input::with_theme(&ColorfulTheme::default())
         .with_prompt("Package name")
-        .default(valid_name.clone())
-        .validate_with(|input: &String| -> Result<(), &str> {
+        .default(valid_name)
+        .validate_with(|input: &String| -> std::result::Result<(), &str> {
             if utils::is_valid_package_name(input) {
                 Ok(())
             } else {
-                Err("Invalid package name")
+                Err("Invalid package.json name")
             }
         })
-        .interact_text()?;
+        .interact_text()
+        .map_err(map_prompt_err)?;
 
     Ok(name)
 }
 
-pub fn select_framework_and_variant(cli: &Cli, interactive: bool) -> Result<(Framework, Variant)> {
+/// 选择框架与模板变体
+pub fn select_framework_and_variant(
+    cli: &Cli,
+    interactive: bool,
+) -> Result<(&'static Framework, &'static Variant)> {
     if let Some(template_name) = &cli.template {
-        return find_template_by_name(template_name);
+        return find_variant_by_name(template_name).ok_or_else(|| AppError::TemplateNotFound {
+            name: template_name.clone(),
+            available: all_template_names().into_iter().map(String::from).collect(),
+        });
     }
 
     if !interactive {
         let framework = &FRAMEWORKS[0];
         let variant = &framework.variants[0];
-        return Ok((framework.clone(), variant.clone()));
+        return Ok((framework, variant));
     }
 
     let framework_names: Vec<String> = FRAMEWORKS
@@ -143,7 +168,9 @@ pub fn select_framework_and_variant(cli: &Cli, interactive: bool) -> Result<(Fra
         .with_prompt("Select a framework")
         .items(&framework_names)
         .default(0)
-        .interact()?;
+        .interact_opt()
+        .map_err(map_prompt_err)?
+        .ok_or(AppError::Cancelled)?;
 
     let framework = &FRAMEWORKS[framework_index];
 
@@ -157,13 +184,16 @@ pub fn select_framework_and_variant(cli: &Cli, interactive: bool) -> Result<(Fra
         .with_prompt("Select a variant")
         .items(&variant_names)
         .default(0)
-        .interact()?;
+        .interact_opt()
+        .map_err(map_prompt_err)?
+        .ok_or(AppError::Cancelled)?;
 
     let variant = &framework.variants[variant_index];
 
-    Ok((framework.clone(), variant.clone()))
+    Ok((framework, variant))
 }
 
+/// 询问是否启用实验性的 rolldown-vite
 pub fn ask_rolldown(arg_rolldown: Option<bool>, interactive: bool) -> Result<bool> {
     if let Some(use_rolldown) = arg_rolldown {
         return Ok(use_rolldown);
@@ -174,13 +204,16 @@ pub fn ask_rolldown(arg_rolldown: Option<bool>, interactive: bool) -> Result<boo
     }
 
     let use_rolldown = Confirm::with_theme(&ColorfulTheme::default())
-        .with_prompt("Use rolldown-vite(Experimental)?")
+        .with_prompt("Use rolldown-vite (Experimental)?")
         .default(false)
-        .interact()?;
+        .interact_opt()
+        .map_err(map_prompt_err)?
+        .ok_or(AppError::Cancelled)?;
 
     Ok(use_rolldown)
 }
 
+/// 询问是否立即安装依赖并启动开发服务
 pub fn ask_immediate(
     arg_immediate: Option<bool>,
     interactive: bool,
@@ -200,19 +233,9 @@ pub fn ask_immediate(
             pkg_manager.name()
         ))
         .default(false)
-        .interact()?;
+        .interact_opt()
+        .map_err(map_prompt_err)?
+        .ok_or(AppError::Cancelled)?;
 
     Ok(immediate)
-}
-
-fn find_template_by_name(template_name: &str) -> Result<(Framework, Variant)> {
-    for framework in FRAMEWORKS.iter() {
-        for variant in &framework.variants {
-            if variant.name == template_name {
-                return Ok((framework.clone(), variant.clone()));
-            }
-        }
-    }
-
-    anyhow::bail!("Template '{}' not found", template_name)
 }
